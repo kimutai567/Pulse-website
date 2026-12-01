@@ -40,7 +40,7 @@ After migration `006_circle_chat.sql` is applied, all current members can read a
 
 After applying migrations `007_admin_account_deletion.sql` and `008_fix_account_deletion_without_platform_admins.sql`, circle System Admins can delete member accounts from the circle administration dashboard. Migration 008 also supports projects that have not installed the optional platform administration migration 004. Deletion removes the user's Supabase Auth account and circle memberships, retains financial and history records under an anonymized profile, and clears stored payment phone numbers. Self-deletion, platform administrator deletion, and deletion of the last System Admin in any affected circle are blocked. The deleted email can be invited again using **Invite member**.
 
-The optional demo preview still uses local sample data and is explicitly labeled as a demo. Use its **View as** selector to preview the Member, Accountant, Chairman, and System admin experiences.
+Demo mode is available only in local development and uses local sample data; production builds require sign-in to the live workspace. In development, use **View as** to preview the Member, Accountant, Chairman, and System admin experiences.
 
 ## Supabase email OTP setup
 

@@ -108,7 +108,7 @@ function currentNairobiPeriod() {
 function App() {
   const [greeting, setGreeting] = useState(() => getGreeting(new Date()));
   const [isDemo, setIsDemo] = useState(() => {
-    return new URLSearchParams(window.location.search).get('preview') === '1';
+    return import.meta.env.DEV && new URLSearchParams(window.location.search).get('preview') === '1';
   });
   const previewMode = isDemo;
   const [user, setUser] = useState<User | null>(null);
@@ -936,7 +936,7 @@ function LoginScreen({ onEnterDemo }: { onEnterDemo: () => void }) {
     event?.preventDefault();
     if (submitting || cooldown > 0) return;
     if (!supabase) {
-      setError('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your environment variables, or explore in demo mode below.');
+      setError('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your environment variables.');
       return;
     }
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
@@ -971,7 +971,7 @@ function LoginScreen({ onEnterDemo }: { onEnterDemo: () => void }) {
   async function verifyCode(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase) {
-      setError('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your environment variables, or explore in demo mode below.');
+      setError('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your environment variables.');
       return;
     }
     if (!/^\d{6}$/.test(otp)) {
@@ -1003,11 +1003,11 @@ function LoginScreen({ onEnterDemo }: { onEnterDemo: () => void }) {
             {error && <p className="auth-error" role="alert">{error}</p>}
             <button className="button button-primary auth-submit" type="submit" disabled={submitting}>            {submitting ? 'Sending code...' : <>Email me a sign-in code <ChevronRight size={16} /></>}</button>
           </form>
-          <div style={{ marginTop: '14px' }}>
+          {import.meta.env.DEV && <div style={{ marginTop: '14px' }}>
             <button type="button" className="button button-quiet" style={{ width: '100%' }} onClick={onEnterDemo}>
               Explore demo mode without signing in
             </button>
-          </div>
+          </div>}
           <p className="auth-note"><ShieldCheck size={14} /> Invited by your circle admin? Use the same email. Not invited yet? Ask your admin to add you.</p>
         </> : <>
           <button className="auth-back" type="button" onClick={() => { setStep('email'); setError(''); }}><ArrowDownLeft size={15} /> Change email</button>
