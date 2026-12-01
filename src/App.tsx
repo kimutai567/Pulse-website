@@ -16,6 +16,7 @@ import { sumVerifiedContributionAmount } from './lib/contributions';
 import { getGreeting } from './lib/greeting';
 import CircleChat from './CircleChat';
 import LoanEstimate from './LoanEstimate';
+import RotationDashboard from './RotationDashboard';
 
 type Role = 'MEMBER' | 'ACCOUNTANT' | 'CHAIRMAN' | 'SYSTEM_ADMIN';
 type Page = 'Overview' | 'Contributions' | 'Rotation' | 'Loans' | 'Reserve & dividends' | 'Votes & proposals' | 'Activity' | 'Circle chat';
@@ -42,6 +43,8 @@ type ContributionRecord = {
   week_number: number;
   contribution_type: 'WEEKLY' | 'RESERVE' | 'OTHER';
   amount: number;
+  rotation_amount: number | null;
+  savings_amount: number | null;
   status: DemoPaymentStatus;
   created_at: string;
   verified_at: string | null;
@@ -52,7 +55,8 @@ type ContributionRecord = {
 };
 type ContributionRow = Pick<ContributionRecord,
   'id' | 'circle_id' | 'member_id' | 'contribution_year' | 'week_number'
-  | 'contribution_type' | 'amount' | 'status' | 'created_at' | 'verified_at'
+  | 'contribution_type' | 'amount' | 'rotation_amount' | 'savings_amount'
+  | 'status' | 'created_at' | 'verified_at'
 >;
 
 const navItems: { label: Page; icon: typeof Home }[] = [
@@ -76,9 +80,9 @@ const chartData = [
 ];
 
 const transactions = [
-  { initials: 'AM', name: 'Amina Mwangi', detail: 'Weekly contribution · Week 38', amount: '+ KES 1,000', time: 'Today, 10:42 am', status: 'Verified', tone: 'green' },
-  { initials: 'JN', name: 'James Njoroge', detail: 'Rotation payout · Cycle 1', amount: '− KES 5,600', time: 'Yesterday, 3:18 pm', status: 'Approved', tone: 'blue' },
-  { initials: 'GW', name: 'Grace Wanjiku', detail: 'Weekly contribution · Week 38', amount: '+ KES 1,000', time: 'Yesterday, 11:06 am', status: 'Pending', tone: 'amber' },
+  { initials: 'AM', name: 'Amina Mwangi', detail: 'Weekly contribution · Week 38', amount: '+ KES 1,200', time: 'Today, 10:42 am', status: 'Verified', tone: 'green' },
+  { initials: 'JN', name: 'James Njoroge', detail: 'Rotation payout · Cycle 1', amount: '− KES 8,000', time: 'Yesterday, 3:18 pm', status: 'Approved', tone: 'blue' },
+  { initials: 'GW', name: 'Grace Wanjiku', detail: 'Weekly contribution · Week 38', amount: '+ KES 1,200', time: 'Yesterday, 11:06 am', status: 'Pending', tone: 'amber' },
   { initials: 'DO', name: 'David Otieno', detail: 'Loan repayment · Principal', amount: '+ KES 800', time: 'Mon, Sep 21', status: 'Verified', tone: 'green' },
 ];
 
@@ -278,7 +282,7 @@ function App() {
         for (let offset = 0; ; offset += pageSize) {
           const contributionsQuery = supabase
             .from('contributions')
-            .select('id, circle_id, member_id, contribution_year, week_number, contribution_type, amount, status, created_at, verified_at')
+            .select('id, circle_id, member_id, contribution_year, week_number, contribution_type, amount, rotation_amount, savings_amount, status, created_at, verified_at')
             .eq('circle_id', circleId);
           const visibleContributions = role === 'ACCOUNTANT' || role === 'SYSTEM_ADMIN'
             ? contributionsQuery
@@ -330,6 +334,8 @@ function App() {
         setContributions(records.map((record) => ({
           ...record,
           amount: Number(record.amount),
+          rotation_amount: record.rotation_amount === null ? null : Number(record.rotation_amount),
+          savings_amount: record.savings_amount === null ? null : Number(record.savings_amount),
           member_name: profileNames.get(record.member_id) ?? 'Circle member',
           payment_reference: paymentDetails.get(record.id)?.payment_reference ?? null,
           payment_phone: paymentDetails.get(record.id)?.payment_phone ?? null,
@@ -338,9 +344,11 @@ function App() {
       } catch (loadError) {
         if (!current) return;
         const message = loadError instanceof Error ? loadError.message : 'Could not load circle contributions.';
-        setContributionError(/contribution_year|contribution_payment_details|submit_contribution|review_contribution/i.test(message)
-          ? 'Database setup is incomplete. Ask the administrator to apply Supabase migration 005 before loading live contribution records.'
-          : message);
+        setContributionError(/rotation_amount|savings_amount/i.test(message)
+          ? `Database setup is incomplete. Ask the administrator to apply Supabase migration 010 before loading live contribution allocations. Details: ${message}`
+          : /contribution_year|contribution_payment_details|submit_contribution|review_contribution/i.test(message)
+            ? 'Database setup is incomplete. Ask the administrator to apply Supabase migration 005 before loading live contribution records.'
+            : message);
       } finally {
         if (current) setContributionLoading(false);
       }
@@ -370,6 +378,10 @@ function App() {
     event.preventDefault();
     if (!previewMode && previewRole !== null) {
       setPaymentError('This role preview is read-only. Return to your own dashboard to submit a real contribution.');
+      return;
+    }
+    if (!previewMode && (contributionError || contributionLoading || weeklyContribution <= 0)) {
+      setPaymentError('Live contribution setup is incomplete. Ask a circle admin to apply migrations 009 and 010 before submitting a payment.');
       return;
     }
     const form = event.currentTarget;
@@ -564,6 +576,14 @@ function App() {
       && contribution.week_number === period.week
       && contribution.contribution_type === 'WEEKLY');
   const verifiedCurrentWeek = sumVerifiedContributionAmount(currentWeekContributions);
+  const verifiedCurrentWeekRotation = sumVerifiedContributionAmount(currentWeekContributions.map((contribution) => ({
+    amount: contribution.rotation_amount ?? 0,
+    status: contribution.status,
+  })));
+  const verifiedCurrentWeekSavings = sumVerifiedContributionAmount(currentWeekContributions.map((contribution) => ({
+    amount: contribution.savings_amount ?? 0,
+    status: contribution.status,
+  })));
   const currentWeekPending = currentWeekContributions.some((contribution) => contribution.status === 'PENDING');
   const currentWeekVerified = currentWeekContributions.some((contribution) => contribution.status === 'VERIFIED');
   const currentWeekRejected = currentWeekContributions.some((contribution) => contribution.status === 'REJECTED');
@@ -583,6 +603,10 @@ function App() {
     memberContributionRows.filter((contribution) => contribution.contribution_year === period.year),
   );
   const allTimeVerified = sumVerifiedContributionAmount(memberContributionRows);
+  const allTimeSavingsAllocated = sumVerifiedContributionAmount(memberContributionRows.map((contribution) => ({
+    amount: contribution.savings_amount ?? 0,
+    status: contribution.status,
+  })));
   const nairobiMonthParts = (date: Date) => new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Africa/Nairobi',
     year: 'numeric',
@@ -606,11 +630,12 @@ function App() {
     if (contribution.status !== 'VERIFIED') continue;
     const createdAtParts = nairobiMonthParts(new Date(contribution.created_at));
     const key = `${createdAtParts.find((part) => part.type === 'year')?.value}-${createdAtParts.find((part) => part.type === 'month')?.value}`;
-    if (monthSavings.has(key)) monthSavings.set(key, (monthSavings.get(key) ?? 0) + contribution.amount);
+    if (monthSavings.has(key)) monthSavings.set(key, (monthSavings.get(key) ?? 0) + (contribution.savings_amount ?? 0));
   }
   let runningSavings = sumVerifiedContributionAmount(
-    memberContributionRows.filter((contribution) =>
-      new Date(contribution.created_at) < new Date(Date.UTC(currentMonthYear, currentMonthNumber - 5, 1))),
+    memberContributionRows
+      .filter((contribution) => new Date(contribution.created_at) < new Date(Date.UTC(currentMonthYear, currentMonthNumber - 5, 1)))
+      .map((contribution) => ({ amount: contribution.savings_amount ?? 0, status: contribution.status })),
   );
   for (const item of memberSavingsChartData) {
     runningSavings += monthSavings.get(item.key) ?? 0;
@@ -740,17 +765,20 @@ function App() {
           {!previewMode && previewRole && <section className="role-notice"><CircleHelp size={17} /><span><strong>Previewing {viewRole.replace('_', ' ')} screen</strong> · Your account is still {role.replace('_', ' ')}. Member figures use only your own verified records; actions are read-only.</span><button onClick={() => setPreviewRole(null)}>Return to my dashboard</button></section>}
           <section className="welcome-row">
             <div><div className="eyebrow"><span className="eyebrow-line" /> {sampleView ? 'FRIDAY, 25 SEPTEMBER 2026' : currentDateLong}</div><h1>{page !== 'Overview' ? page : viewRole === 'MEMBER' ? `${greeting}, ${displayName}` : viewRole === 'ACCOUNTANT' ? 'Financial approvals' : viewRole === 'CHAIRMAN' ? 'Circle governance' : sampleView ? 'System operations preview' : 'Circle administration'}</h1><p className="welcome-subtitle">{page !== 'Overview' ? `Your ${sampleView ? 'Upendo Circle' : circleName} ${page.toLowerCase()} at a glance.` : viewRole === 'MEMBER' ? 'Here’s what’s happening with your circle today.' : viewRole === 'ACCOUNTANT' ? sampleView ? 'Verify contributions, review disbursements and reconcile circle transactions.' : 'Match member-submitted weekly payments and record your review.' : viewRole === 'CHAIRMAN' ? 'Support members and keep circle governance moving.' : sampleView ? 'This preview contains demo-only system figures.' : 'Manage membership and review real contribution activity for your circle.'}</p></div>
-            {page !== 'Circle chat' && <div className="welcome-actions"><button className="button button-quiet" onClick={() => viewRole === 'CHAIRMAN' && !sampleView ? document.getElementById('chairman-proposals')?.scrollIntoView({ behavior: 'smooth' }) : flash(viewRole === 'CHAIRMAN' ? 'Opening active proposals.' : viewRole === 'SYSTEM_ADMIN' ? sampleView ? 'The system report is a demo preview.' : 'System-wide reporting is not connected yet.' : 'Your monthly report is being prepared.')}><ChartNoAxesColumnIncreasing size={16} /> {viewRole === 'CHAIRMAN' ? 'Proposals' : viewRole === 'SYSTEM_ADMIN' ? 'System report' : 'Reports'}</button>{viewRole === 'MEMBER' ? <button className="button button-primary" disabled={previewRole !== null && !sampleView} onClick={() => { setPaymentError(''); setModal('payment'); }}><Plus size={17} /> {previewRole !== null && !sampleView ? 'Preview only' : 'Log a payment'}</button> : viewRole === 'ACCOUNTANT' || (viewRole === 'SYSTEM_ADMIN' && page === 'Contributions') ? <button className="button button-primary" onClick={() => { if (sampleView || previewRole !== null) flash('Role preview is read-only.'); else setContributionRefresh((value) => value + 1); }}><RotateCcw size={15} /> Refresh queue</button> : viewRole === 'CHAIRMAN' ? <button className="button button-primary" onClick={() => sampleView ? flash('Complaint review opened in demo mode.') : document.getElementById('chairman-complaints')?.scrollIntoView({ behavior: 'smooth' })}><MessageSquareText size={15} /> View complaints</button> : sampleView ? <button className="button button-primary" onClick={() => flash('Container creation is a demo-only preview.')}><Plus size={17} /> Create container · demo</button> : <button className="button button-primary" onClick={() => role === 'SYSTEM_ADMIN' && previewRole === null ? setModal('invite') : flash('Admin actions are unavailable in a role preview.')}><Plus size={17} /> Invite member</button>}</div>}
+            {page !== 'Circle chat' && <div className="welcome-actions"><button className="button button-quiet" onClick={() => viewRole === 'CHAIRMAN' && !sampleView ? document.getElementById('chairman-proposals')?.scrollIntoView({ behavior: 'smooth' }) : flash(viewRole === 'CHAIRMAN' ? 'Opening active proposals.' : viewRole === 'SYSTEM_ADMIN' ? sampleView ? 'The system report is a demo preview.' : 'System-wide reporting is not connected yet.' : 'Your monthly report is being prepared.')}><ChartNoAxesColumnIncreasing size={16} /> {viewRole === 'CHAIRMAN' ? 'Proposals' : viewRole === 'SYSTEM_ADMIN' ? 'System report' : 'Reports'}</button>{viewRole === 'MEMBER' ? <button className="button button-primary" disabled={(previewRole !== null && !sampleView) || (!sampleView && (contributionError || contributionLoading || weeklyContribution <= 0))} onClick={() => { setPaymentError(''); setModal('payment'); }}><Plus size={17} /> {previewRole !== null && !sampleView ? 'Preview only' : !sampleView && contributionError ? 'Payments unavailable' : !sampleView && contributionLoading ? 'Loading amount...' : 'Log a payment'}</button> : viewRole === 'ACCOUNTANT' || (viewRole === 'SYSTEM_ADMIN' && page === 'Contributions') ? <button className="button button-primary" onClick={() => { if (sampleView || previewRole !== null) flash('Role preview is read-only.'); else setContributionRefresh((value) => value + 1); }}><RotateCcw size={15} /> Refresh queue</button> : viewRole === 'CHAIRMAN' ? <button className="button button-primary" onClick={() => sampleView ? flash('Complaint review opened in demo mode.') : document.getElementById('chairman-complaints')?.scrollIntoView({ behavior: 'smooth' })}><MessageSquareText size={15} /> View complaints</button> : sampleView ? <button className="button button-primary" onClick={() => flash('Container creation is a demo-only preview.')}><Plus size={17} /> Create container · demo</button> : <button className="button button-primary" onClick={() => role === 'SYSTEM_ADMIN' && previewRole === null ? setModal('invite') : flash('Admin actions are unavailable in a role preview.')}><Plus size={17} /> Invite member</button>}</div>}
           </section>
 
           {viewRole === 'ACCOUNTANT' && <section className="role-notice"><ShieldCheck size={17} /><span><strong>Accountant workspace</strong> · {sampleView ? '3 demo items need your review' : contributionError ? 'Contribution queue unavailable' : `${accountantPendingCount} contribution${accountantPendingCount === 1 ? '' : 's'} need review`}</span><button onClick={() => setPage('Contributions')}>Review queue <ArrowRightIcon /></button></section>}
           {viewRole === 'CHAIRMAN' && <section className="role-notice chairman-notice"><MessageSquareText size={17} /><span><strong>Chairman workspace</strong> · {sampleView ? '1 demo complaint needs attention' : 'Circle governance records are shown below.'}</span></section>}
           {viewRole === 'SYSTEM_ADMIN' && <section className="role-notice admin-notice"><ShieldCheck size={17} /><span><strong>{sampleView ? 'System admin preview' : 'Circle administration'}</strong> · {sampleView ? 'The preview contains sample figures.' : 'Live membership and contribution records for this circle.'}</span>{!sampleView && <button onClick={() => setPage('Contributions')}>Review contributions <ArrowRightIcon /></button>}</section>}
 
-          {page === 'Loans' && !sampleView ? <LoanEstimate /> : page === 'Circle chat' ? sampleView ? <section className="panel chat-panel"><h2>Circle chat</h2><p className="chat-help">Chat is available to signed-in circle members, not in demo mode.</p></section> : circleId && user ? <CircleChat key={`${circleId}-${user.id}`} circleId={circleId} userId={user.id} readOnly={previewRole !== null} /> : <section className="panel chat-panel"><p className="chat-error" role="alert">Your circle is unavailable. Sign in again to access chat.</p></section> : viewRole === 'MEMBER' ? <>
+          {page === 'Rotation' && !sampleView ? circleId
+            ? <RotationDashboard circleId={circleId} role={role} readOnly={previewRole !== null} weeklyContribution={weeklyContribution} />
+            : <section className="panel rotation-schedule-panel"><p className="rotation-error">Your circle membership is not ready. Refresh the page or sign in again to load its rotation.</p></section>
+            : page === 'Loans' && !sampleView ? <LoanEstimate /> : page === 'Circle chat' ? sampleView ? <section className="panel chat-panel"><h2>Circle chat</h2><p className="chat-help">Chat is available to signed-in circle members, not in demo mode.</p></section> : circleId && user ? <CircleChat key={`${circleId}-${user.id}`} circleId={circleId} userId={user.id} readOnly={previewRole !== null} /> : <section className="panel chat-panel"><p className="chat-error" role="alert">Your circle is unavailable. Sign in again to access chat.</p></section> : viewRole === 'MEMBER' ? <>
           <section className="metrics-grid" aria-label="Circle summary">
             <article className="metric-card metric-savings"><div className="metric-heading"><span>{sampleView ? 'MY SAVINGS' : 'MY VERIFIED CONTRIBUTIONS'}</span><span className="metric-icon green-icon"><Wallet size={16} /></span></div><div className="metric-value">{sampleView ? 'KES 24,800' : contributionError ? 'Unavailable' : contributionLoading ? '...' : fmt(allTimeVerified)}</div><div className="metric-foot"><span className="positive-change">{sampleView ? '8.2%' : 'Confirmed records only'}</span><span>{sampleView ? 'vs. last month' : 'All time'}</span><button aria-label="Savings details" onClick={() => setPage('Activity')}><ArrowUpRight size={15} /></button></div>{sampleView && <span className="metric-spark spark-green" />}</article>
-            <article className="metric-card"><div className="metric-heading"><span>{sampleView ? 'CONTRIBUTED THIS CYCLE' : 'VERIFIED THIS YEAR'}</span><span className="metric-icon blue-icon"><Coins size={16} /></span></div><div className="metric-value">{sampleView ? 'KES 4,000' : contributionError ? 'Unavailable' : contributionLoading ? '...' : fmt(yearToDateVerified)}</div><div className="metric-foot"><span className="foot-dot green-dot" />{sampleView ? '4 of 4 weeks complete' : `${period.year} verified records`}<button aria-label="Contribution details" onClick={() => setPage('Contributions')}><ArrowUpRight size={15} /></button></div>{sampleView && <span className="metric-spark spark-blue" />}</article>
+            <article className="metric-card"><div className="metric-heading"><span>{sampleView ? 'CONTRIBUTED THIS CYCLE' : 'VERIFIED THIS YEAR'}</span><span className="metric-icon blue-icon"><Coins size={16} /></span></div><div className="metric-value">{sampleView ? 'KES 4,800' : contributionError ? 'Unavailable' : contributionLoading ? '...' : fmt(yearToDateVerified)}</div><div className="metric-foot"><span className="foot-dot green-dot" />{sampleView ? '4 of 4 weeks complete' : `${period.year} verified records`}<button aria-label="Contribution details" onClick={() => setPage('Contributions')}><ArrowUpRight size={15} /></button></div>{sampleView && <span className="metric-spark spark-blue" />}</article>
             <article className="metric-card"><div className="metric-heading"><span>{sampleView ? 'AVAILABLE TO BORROW' : 'AVAILABLE TO BORROW'}</span><span className="metric-icon peach-icon"><HandCoins size={16} /></span></div><div className="metric-value">{sampleView ? 'KES 12,400' : 'Not available'}</div><div className="metric-foot"><span>{sampleView ? 'Self-guaranteed limit' : 'Loan calculations are not connected'}</span>{sampleView && <button aria-label="Loan details" onClick={() => setPage('Loans')}><ArrowUpRight size={15} /></button>}</div>{sampleView && <span className="metric-spark spark-peach" />}</article>
             <article className="metric-card metric-container"><div className="metric-heading"><span>CIRCLE RESERVE</span><span className="metric-icon teal-icon"><Landmark size={16} /></span></div><div className="metric-value">{sampleView ? 'KES 43,200' : 'Not available'}</div><div className="metric-foot"><span>{sampleView ? <><span className="foot-dot teal-dot" />Aggregate · 86% of milestone</> : 'Reserve ledger is not connected'}</span>{sampleView && <button aria-label="Reserve details" onClick={() => setPage('Reserve & dividends')}><ArrowUpRight size={15} /></button>}</div>{sampleView && <span className="metric-spark spark-teal" />}</article>
           </section>
@@ -758,22 +786,22 @@ function App() {
           <div className="content-grid">
             <section className="panel growth-panel">
               <div className="panel-heading"><div><div className="section-kicker">YOUR PROGRESS</div><h2>Savings over time</h2></div><button className="period-select" onClick={() => flash('Showing the last 6 months.')}>Last 6 months <ChevronDown size={14} /></button></div>
-              <div className="chart-legend"><span><i className="legend-dot savings-legend" /> {sampleView ? 'My savings' : 'Cumulative verified contributions'}</span>{sampleView && <span><i className="legend-dot reserve-legend" /> Circle reserve</span>}</div>
+              <div className="chart-legend"><span><i className="legend-dot savings-legend" /> {sampleView ? 'My savings' : 'Verified savings allocated'}</span>{sampleView && <span><i className="legend-dot reserve-legend" /> Circle reserve</span>}</div>
               {contributionError && !sampleView
                 ? <div className="chart-wrap"><p className="operator-intro">Verified contribution history is unavailable.</p></div>
                 : !sampleView && contributionLoading
                   ? <div className="chart-wrap"><p className="operator-intro">Loading verified contribution history...</p></div>
                   : <div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><AreaChart data={sampleView ? chartData : memberSavingsChartData} margin={{ top: 14, right: 5, left: -20, bottom: 0 }}><defs><linearGradient id="savingsGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#17856c" stopOpacity={0.16} /><stop offset="100%" stopColor="#17856c" stopOpacity={0.01} /></linearGradient><linearGradient id="reserveGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#e7a75e" stopOpacity={0.12} /><stop offset="100%" stopColor="#e7a75e" stopOpacity={0.01} /></linearGradient></defs><CartesianGrid vertical={false} stroke="#edf0e9" strokeDasharray="3 5" /><XAxis dataKey="month" tickLine={false} axisLine={false} tick={{ fill: '#929890', fontSize: 11 }} dy={10} /><YAxis tickLine={false} axisLine={false} tick={{ fill: '#929890', fontSize: 10 }} tickFormatter={(value: number) => `${value / 1000}k`} /><Tooltip formatter={(value) => fmt(Number(value))} contentStyle={{ border: '1px solid #e8ebe4', borderRadius: 6, fontSize: 12, fontFamily: 'DM Sans' }} /><Area type="monotone" dataKey="savings" stroke="#18866d" strokeWidth={2.3} fill="url(#savingsGradient)" />{sampleView && <Area type="monotone" dataKey="reserve" stroke="#e4a45b" strokeWidth={2} fill="url(#reserveGradient)" />}</AreaChart></ResponsiveContainer></div>}
-              <div className="chart-foot"><span>{sampleView ? `Steady progress, ${displayName}.` : contributions.some((contribution) => contribution.status === 'VERIFIED') ? 'Only verified contribution records are included.' : 'No verified contributions to chart yet.'}</span><strong>{sampleView ? <><ArrowUpRight size={14} /> Your savings grew by KES 1,200 this month</> : `All-time verified: ${contributionError ? 'Unavailable' : contributionLoading ? '...' : fmt(allTimeVerified)}`}</strong></div>
+              <div className="chart-foot"><span>{sampleView ? `Steady progress, ${displayName}.` : contributions.some((contribution) => contribution.status === 'VERIFIED' && contribution.savings_amount !== null) ? 'Only verified savings allocations are included.' : 'No allocated savings to chart yet.'}</span><strong>{sampleView ? <><ArrowUpRight size={14} /> Your savings grew by KES 1,200 this month</> : `All-time savings allocated: ${contributionError ? 'Unavailable' : contributionLoading ? '...' : fmt(allTimeSavingsAllocated)}`}</strong></div>
             </section>
 
             <section className="panel contribution-panel">
               <div className="panel-heading"><div><div className="section-kicker">WEEKLY CONTRIBUTION</div><h2>{sampleView ? 'This week' : `Week ${period.week}`}</h2></div><span className={`status-pill ${sampleView || currentWeekPending || !currentWeekContributions.length ? 'status-due' : 'status-green'}`}><span /> {sampleView ? 'Due soon' : currentWeekStatus}</span></div>
-              <div className="contribution-amount"><div><span>{sampleView ? 'Amount due' : 'Weekly amount'}</span><strong>{sampleView ? 'KES 1,000' : contributionError ? 'Unavailable' : contributionLoading ? 'Loading...' : fmt(weeklyContribution)}</strong></div><div className="amount-breakdown"><span>{sampleView ? 'Rotation' : 'Verified this week'}</span><b>{sampleView ? 'KES 800' : fmt(verifiedCurrentWeek)}</b></div></div>
+              <div className="contribution-amount"><div><span>{sampleView ? 'Amount due' : 'Weekly amount'}</span><strong>{sampleView ? 'KES 1,200' : contributionError ? 'Unavailable' : contributionLoading ? 'Loading...' : fmt(weeklyContribution)}</strong></div><div className="amount-breakdown"><span>{sampleView ? 'Rotation' : 'Rotation verified'}</span><b>{sampleView ? 'KES 1,000' : fmt(verifiedCurrentWeekRotation)}</b></div></div>
               <div className="deadline-row"><Clock3 size={15} /><span>{sampleView ? <>Due today by <strong>7:00 pm EAT</strong></> : <>Current contribution period · <strong>{period.year}</strong></>}</span></div>
-              <div className="week-progress"><div className="week-label"><span>{sampleView ? 'Week 38 of 2026' : `Week ${period.week} of ${period.year}`}</span><span>{sampleView ? '4 / 4 complete' : `${currentWeekContributions.length} payment${currentWeekContributions.length === 1 ? '' : 's'} recorded`}</span></div><div className="progress-track"><span style={{ width: sampleView ? '100%' : `${contributionProgress}%` }} /></div><div className="week-label"><span>{sampleView ? 'Reserve' : 'Verified amount'}</span><span>{sampleView ? 'KES 200' : `${fmt(verifiedCurrentWeek)} / ${fmt(weeklyContribution)}`}</span></div></div>
+              <div className="week-progress"><div className="week-label"><span>{sampleView ? 'Week 38 of 2026' : `Week ${period.week} of ${period.year}`}</span><span>{sampleView ? '4 / 4 complete' : `${currentWeekContributions.length} payment${currentWeekContributions.length === 1 ? '' : 's'} recorded`}</span></div><div className="progress-track"><span style={{ width: sampleView ? '100%' : `${contributionProgress}%` }} /></div><div className="week-label"><span>{sampleView ? 'Savings' : 'Savings allocated'}</span><span>{sampleView ? 'KES 200' : fmt(verifiedCurrentWeekSavings)}</span></div></div>
               {contributionError && <p className="auth-error" role="alert">Could not load contribution records: {contributionError}</p>}
-              <button className="button button-pay" onClick={() => { setPaymentError(''); setModal('payment'); }}><Plus size={16} /> {sampleView ? 'Record this week’s payment' : 'Record a payment'}</button><p className="manual-note"><ShieldCheck size={13} /> {sampleView ? 'Payments are manually verified by your accountant' : 'Accountant manually matches your M-Pesa reference'}</p>
+              <button className="button button-pay" disabled={!sampleView && (contributionError || contributionLoading || weeklyContribution <= 0)} onClick={() => { setPaymentError(''); setModal('payment'); }}><Plus size={16} /> {sampleView ? 'Record this week’s payment' : 'Record a payment'}</button><p className="manual-note"><ShieldCheck size={13} /> {sampleView ? 'Payments are manually verified by your accountant' : 'Accountant manually matches your M-Pesa reference'}</p>
             </section>
           </div>
 
@@ -781,10 +809,10 @@ function App() {
             <section className="panel transactions-panel"><div className="panel-heading"><div><div className="section-kicker">RECENT ACTIVITY</div><h2>Latest transactions</h2></div><button className="text-link" onClick={() => setPage('Activity')}>View all <ArrowUpRight size={14} /></button></div><div className="transaction-list">{memberTransactions.length ? memberTransactions.map((item) => <div className="transaction-row" key={`${item.name}-${item.detail}`}><div className={`transaction-avatar avatar-${item.tone}`}>{item.initials}</div><div className="transaction-description"><strong>{item.name}</strong><span>{item.detail}</span></div><div className="transaction-result"><strong className={item.status === 'Pending' ? '' : item.amount.startsWith('+') ? 'amount-in' : 'amount-out'}>{item.amount}</strong><span>{item.time}</span></div><span className={`table-status status-${item.tone}`}>{item.status}</span></div>) : <p className="operator-intro">{contributionError ? 'Contribution history is unavailable.' : contributionLoading ? 'Loading your contribution history...' : 'No contribution records yet. Record a payment to get started.'}</p>}</div><div className="privacy-foot"><ShieldCheck size={14} /> {sampleView ? 'Only you can see your personal transaction history' : 'Payment details are restricted to you and authorized circle finance admins'}</div></section>
 
             <div className="right-stack">{sampleView ? <>
-              <section className="panel rotation-panel"><div className="panel-heading"><div><div className="section-kicker">UP NEXT</div><h2>Rotation schedule</h2></div><button className="icon-button small-icon" aria-label="Rotation details" onClick={() => setPage('Rotation')}><ArrowUpRight size={16} /></button></div><div className="next-payout"><div className="next-payout-icon"><ArrowUpRight size={17} /></div><div className="next-payout-copy"><span>Next payout · Week 39</span><strong>James Njoroge</strong></div><span className="payout-amount">KES 5,600</span></div><div className="rotation-foot"><span><Users size={14} /> 8 members</span><span><Check size={14} /> Order confirmed</span></div><button className="rotation-link" onClick={() => setPage('Rotation')}>See full schedule <ChevronRight size={14} /></button></section>
+              <section className="panel rotation-panel"><div className="panel-heading"><div><div className="section-kicker">UP NEXT</div><h2>Rotation schedule</h2></div><button className="icon-button small-icon" aria-label="Rotation details" onClick={() => setPage('Rotation')}><ArrowUpRight size={16} /></button></div><div className="next-payout"><div className="next-payout-icon"><ArrowUpRight size={17} /></div><div className="next-payout-copy"><span>Next payout · Week 39</span><strong>James Njoroge</strong></div><span className="payout-amount">KES 8,000</span></div><div className="rotation-foot"><span><Users size={14} /> 8 members × KES 1,000</span><span><Check size={14} /> Recipient contributes too</span></div><button className="rotation-link" onClick={() => setPage('Rotation')}>See full schedule <ChevronRight size={14} /></button></section>
               <section className="vote-card"><div className="vote-topline"><span className="vote-icon"><Vote size={16} /></span><span className="vote-open">VOTE OPEN</span><span className="vote-deadline">Closes in 2 days</span></div><h2>Group reserve use</h2><p>Approve KES 8,000 for shared meeting space equipment.</p><div className="vote-stats"><span><Users size={14} /> 5 of 8 responded</span><span>Required: 5 votes</span></div><div className="vote-progress"><span style={{ width: '62.5%' }} /></div><div className="vote-actions"><button className={`vote-yes ${vote === 'yes' ? 'vote-selected' : ''}`} onClick={() => { setVote('yes'); flash('Your yes vote has been recorded in the demo.'); }}><Check size={15} /> Yes, approve</button><button className="vote-no" onClick={() => { setVote('no'); flash('Your no vote has been recorded in the demo.'); }}><X size={15} /> No</button></div></section>
             </> : <>
-              <section className="panel rotation-panel"><div className="panel-heading"><div><div className="section-kicker">ROTATION PAYOUTS</div><h2>Not connected</h2></div><Landmark size={17} /></div><p className="operator-intro">This circle’s payout schedule hasn’t been connected yet. No payout date, recipient, or amount is shown as live data.</p></section>
+              <section className="panel rotation-panel"><div className="panel-heading"><div><div className="section-kicker">ROTATION PAYOUTS</div><h2>Set up your live schedule</h2></div><Landmark size={17} /></div><p className="operator-intro">Choose the agreed recipient order and first payout date. The schedule uses your current circle members and their verified rotation contributions.</p><button className="rotation-link" onClick={() => setPage('Rotation')}>Open rotation setup <ChevronRight size={14} /></button></section>
               <section className="panel rotation-panel"><div className="panel-heading"><div><div className="section-kicker">VOTES & PROPOSALS</div><h2>Not connected</h2></div><Vote size={17} /></div><p className="operator-intro">Proposal records and voting aren’t connected yet, so there are no live proposals to display.</p></section>
             </>}</div>
           </div>
@@ -841,7 +869,7 @@ function App() {
             <form onSubmit={modal === 'payment' ? submitPayment : submitLoan}>
               {modal === 'payment' ? <>
                 <label className="form-label" htmlFor="payment-amount">Amount paid</label>
-                <div className="input-with-prefix"><span>KES</span><input id="payment-amount" type="number" min="0.01" step="0.01" defaultValue={sampleView ? 1000 : weeklyContribution || ''} required /></div>
+                <div className="input-with-prefix"><span>KES</span><input id="payment-amount" type="number" min="0.01" step="0.01" defaultValue={sampleView ? 1200 : weeklyContribution || ''} required /></div>
                 <label className="form-label" htmlFor="payment-code">M-Pesa transaction code</label>
                 <input className="form-input" id="payment-code" value={paymentCode} onChange={(event) => setPaymentCode(event.target.value.toUpperCase())} placeholder="e.g. QJK4M8P2XA" maxLength={32} required />
                 <label className="form-label" htmlFor="payment-sender">Sender phone number</label>
@@ -857,7 +885,7 @@ function App() {
               </>}
               <div className="modal-actions">
                 <button type="button" className="button button-quiet" onClick={() => setModal(null)} disabled={contributionSubmitting}>Cancel</button>
-                <button className="button button-primary" type="submit" disabled={modal === 'payment' && contributionSubmitting}>
+                <button className="button button-primary" type="submit" disabled={modal === 'payment' && (contributionSubmitting || (!sampleView && (contributionError || contributionLoading || weeklyContribution <= 0)))}>
                   {modal === 'payment' && contributionSubmitting ? 'Submitting...' : modal === 'payment' ? 'Submit for review' : 'Continue request'} <ChevronRight size={16} />
                 </button>
               </div>
@@ -1079,9 +1107,9 @@ function AccountantDashboard({ payments, isPreview, isReadOnly, isLoading, error
     reviewStatus: payment.status === 'VERIFIED' ? 'Approved' : payment.status === 'REJECTED' ? 'Rejected' : undefined,
   }));
   const samplePayments = isPreview ? [
-    { id: 'MP-038-AM', member: 'Amina Mwangi', type: 'Weekly contribution · Week 38', reference: 'QJK4M8P2XA', phone: '+254 712 345 678', amount: 1000, date: 'Today, 10:42 am', icon: CreditCard },
+    { id: 'MP-038-AM', member: 'Amina Mwangi', type: 'Weekly contribution · Week 38', reference: 'QJK4M8P2XA', phone: '+254 712 345 678', amount: 1200, date: 'Today, 10:42 am', icon: CreditCard },
     { id: 'LN-014-DO', member: 'David Otieno', type: 'Loan disbursement · 14-day term', reference: 'Loan request #014', phone: '', amount: 8000, date: 'Today, 9:18 am', icon: HandCoins },
-    { id: 'RT-006-JN', member: 'James Njoroge', type: 'Rotation payout · Cycle 1', reference: 'Week 39 · Order confirmed', phone: '', amount: 5600, date: 'Yesterday, 3:18 pm', icon: RotateCcw },
+    { id: 'RT-006-JN', member: 'James Njoroge', type: 'Rotation payout · Cycle 1', reference: 'Week 39 · Order confirmed', phone: '', amount: 8000, date: 'Yesterday, 3:18 pm', icon: RotateCcw },
   ].map((item) => ({ ...item, reviewStatus: undefined as string | undefined })) : [];
   const pending = [...submittedPayments, ...samplePayments];
   const pendingCount = pending.filter((item) => !reviewed[item.id] && !item.reviewStatus).length;
@@ -1124,7 +1152,7 @@ function AccountantDashboard({ payments, isPreview, isReadOnly, isLoading, error
     <section className="metrics-grid operator-metrics" aria-label="Accountant summary">
       <OperatorMetric label="PENDING REVIEWS" value={isLoading ? '...' : error ? 'Unavailable' : String(pendingCount)} detail={isPreview ? 'Across demo workflows' : 'Contribution records'} icon={Clock3} tone="amber" />
       <OperatorMetric label="VERIFIED CONTRIBUTIONS" value={isLoading ? '...' : error ? 'Unavailable' : String(isPreview ? 24 : verifiedPayments.length)} detail="Stored records" icon={CheckCircle2} tone="green" />
-      <OperatorMetric label="PENDING AMOUNT" value={isLoading ? '...' : error ? 'Unavailable' : fmt(isPreview ? 13600 : pendingTotal)} detail="Awaiting manual review" icon={HandCoins} tone="blue" />
+      <OperatorMetric label="PENDING AMOUNT" value={isLoading ? '...' : error ? 'Unavailable' : fmt(isPreview ? 17200 : pendingTotal)} detail="Awaiting manual review" icon={HandCoins} tone="blue" />
       <OperatorMetric label="RECONCILIATION" value={error ? 'Unavailable' : isPreview ? 'On track' : pendingCount ? 'Needs review' : 'Up to date'} detail={isPreview ? 'Last checked today' : `${rejectedPayments.length} rejected records`} icon={ShieldCheck} tone="teal" />
     </section>
     <div className="operator-layout">
@@ -1144,7 +1172,7 @@ function AccountantDashboard({ payments, isPreview, isReadOnly, isLoading, error
       </section>
       <section className="panel operator-side-panel"><div className="section-kicker">RECONCILIATION</div><h2>Contribution totals</h2><div className="reconcile-total"><span>Verified contributions</span><strong>{error ? 'Unavailable' : <>{verifiedPayments.length} <small>/ {payments.length}</small></>}</strong></div><div className="progress-track reconcile-progress"><span style={{ width: `${error ? 0 : isPreview ? 86 : reconcilePercent}%` }} /></div><div className="reconcile-row"><span>Verified</span><strong>{error ? 'Unavailable' : fmt(isPreview ? 18000 : verifiedTotal)}</strong></div><div className="reconcile-row"><span>Pending review</span><strong>{error ? 'Unavailable' : fmt(isPreview ? 3000 : pendingTotal)}</strong></div><div className="reconcile-row"><span>Rejected</span><strong>{error ? 'Unavailable' : isPreview ? 'KES 0' : String(rejectedPayments.length)}</strong></div><div className="operator-guardrail"><ShieldCheck size={16} /><span>Contribution submissions and every review decision are written to the audit log.</span></div><button className="operator-text-button" onClick={() => onNotify(isPreview ? 'Demo audit history is not connected.' : 'Audit events are recorded; a history screen is not available yet.')}>Audit history <ChevronRight size={14} /></button></section>
     </div>
-    <section className="panel operator-panel recent-approvals"><div className="panel-heading"><div><div className="section-kicker">RECENTLY COMPLETED</div><h2>Approval history</h2></div><button className="text-link" onClick={() => onNotify(isPreview ? 'Full approval history opened in demo mode.' : 'A full approval-history page is not available yet.')}>View history <ArrowUpRight size={14} /></button></div>{isPreview ? <><div className="history-row"><span className="history-check"><Check size={13} /></span><span><strong>Grace Wanjiku</strong><small>Weekly contribution · Week 38</small></span><strong>{fmt(1000)}</strong><span className="table-status status-green">Verified</span><small>Yesterday, 11:24 am</small></div><div className="history-row"><span className="history-check"><Check size={13} /></span><span><strong>David Otieno</strong><small>Loan repayment · Principal</small></span><strong>{fmt(800)}</strong><span className="table-status status-green">Verified</span><small>Mon, Sep 21</small></div></> : payments.filter((payment) => payment.status !== 'PENDING').slice(0, 3).map((payment) => <div className="history-row" key={payment.id}><span className="history-check"><Check size={13} /></span><span><strong>{payment.member}</strong><small>Weekly contribution · Week {payment.weekNumber} · {payment.yearNumber}</small></span><strong>{fmt(payment.amount)}</strong><span className={`table-status ${payment.status === 'VERIFIED' ? 'status-green' : 'status-amber'}`}>{payment.status === 'VERIFIED' ? 'Verified' : 'Rejected'}</span><small>{new Date(payment.createdAt).toLocaleDateString()}</small></div>)}</section>
+    <section className="panel operator-panel recent-approvals"><div className="panel-heading"><div><div className="section-kicker">RECENTLY COMPLETED</div><h2>Approval history</h2></div><button className="text-link" onClick={() => onNotify(isPreview ? 'Full approval history opened in demo mode.' : 'A full approval-history page is not available yet.')}>View history <ArrowUpRight size={14} /></button></div>{isPreview ? <><div className="history-row"><span className="history-check"><Check size={13} /></span><span><strong>Grace Wanjiku</strong><small>Weekly contribution · Week 38</small></span><strong>{fmt(1200)}</strong><span className="table-status status-green">Verified</span><small>Yesterday, 11:24 am</small></div><div className="history-row"><span className="history-check"><Check size={13} /></span><span><strong>David Otieno</strong><small>Loan repayment · Principal</small></span><strong>{fmt(800)}</strong><span className="table-status status-green">Verified</span><small>Mon, Sep 21</small></div></> : payments.filter((payment) => payment.status !== 'PENDING').slice(0, 3).map((payment) => <div className="history-row" key={payment.id}><span className="history-check"><Check size={13} /></span><span><strong>{payment.member}</strong><small>Weekly contribution · Week {payment.weekNumber} · {payment.yearNumber}</small></span><strong>{fmt(payment.amount)}</strong><span className={`table-status ${payment.status === 'VERIFIED' ? 'status-green' : 'status-amber'}`}>{payment.status === 'VERIFIED' ? 'Verified' : 'Rejected'}</span><small>{new Date(payment.createdAt).toLocaleDateString()}</small></div>)}</section>
   </>;
 }
 
@@ -1401,7 +1429,7 @@ function AdminDashboard({
     {!isPreview && circleId && <CircleMemberManagement circleId={circleId} currentUserId={currentUserId} onMembersChanged={onMembersChanged} />}
     <div className="operator-layout admin-layout">
       <section className="panel operator-panel"><div className="panel-heading"><div><div className="section-kicker">{isPreview ? 'DEMO PREVIEW' : 'LIVE CIRCLE DATA'}</div><h2>Contribution overview</h2></div><span className={`status-pill ${!isPreview && pendingCount ? 'status-due' : 'status-green'}`}><span /> {isPreview ? 'Preview only' : isLoading ? 'Loading' : error ? 'Unavailable' : `${pendingCount} pending`}</span></div><p className="operator-intro">{isPreview ? 'Demo contribution figures are intentionally hidden. Return to your real System Admin dashboard to view stored circle data.' : 'Verified and pending totals are calculated from this circle’s stored contribution records. Submitted amounts are member-reported and are not confirmed by an automatic M-Pesa integration.'}</p><div className="reconcile-row"><span>Circle members</span><strong>{isPreview ? 'Preview only' : isLoading ? '...' : error ? 'Unavailable' : memberCount}</strong></div><div className="reconcile-row"><span>Verified contribution records</span><strong>{isPreview ? 'Preview only' : isLoading ? '...' : error ? 'Unavailable' : `${verifiedCount} · ${fmt(verifiedTotal)}`}</strong></div><div className="reconcile-row"><span>Awaiting accountant review</span><strong>{isPreview ? 'Preview only' : isLoading ? '...' : error ? 'Unavailable' : `${pendingCount} · ${fmt(pendingTotal)}`}</strong></div><div className="reconcile-row"><span>Rejected records</span><strong>{isPreview ? 'Preview only' : isLoading ? '...' : error ? 'Unavailable' : rejectedCount}</strong></div><div className="operator-guardrail"><ShieldCheck size={16} /><span>Members, accountants, and system admins see only the circle records allowed by their account role.</span></div><button className="operator-text-button" onClick={onReviewQueue}>Open contribution queue <ChevronRight size={14} /></button></section>
-      <section className="panel operator-side-panel"><div className="section-kicker">CONNECTED WORKFLOWS</div><h2>{isPreview ? 'Preview is not live' : 'What’s live today'}</h2><div className="authority-row"><CheckCircle2 size={15} /><span>Circle membership and invited roles</span></div><div className="authority-row"><CheckCircle2 size={15} /><span>Contribution submissions and reviews</span></div><div className="authority-row authority-restricted"><Clock3 size={15} /><span>Payment processing, loans, payouts, platform-wide network monitoring, and scheduled jobs are not connected.</span></div>{!isPreview && <button className="operator-text-button" onClick={onInvite}><Users size={14} /> Manage circle invitations <ChevronRight size={14} /></button>}</section>
+      <section className="panel operator-side-panel"><div className="section-kicker">CONNECTED WORKFLOWS</div><h2>{isPreview ? 'Preview is not live' : 'What’s live today'}</h2><div className="authority-row"><CheckCircle2 size={15} /><span>Circle membership and invited roles</span></div><div className="authority-row"><CheckCircle2 size={15} /><span>Contribution submissions, allocations, and reviews</span></div><div className="authority-row authority-restricted"><Clock3 size={15} /><span>Payment processing, loans, platform-wide network monitoring, and scheduled jobs are not connected.</span></div>{!isPreview && <button className="operator-text-button" onClick={onInvite}><Users size={14} /> Manage circle invitations <ChevronRight size={14} /></button>}</section>
     </div>
   </>;
 }

@@ -16,21 +16,23 @@ Pulse is a community finance workspace for savings circles and other member-led 
 
 ## Live contribution workflow and remaining sample data
 
-Authentication and circle invitations are connected to Supabase. After applying migration `005_persistent_contributions.sql`, signed-in members can submit contribution records and accountants can verify or reject them. Submission details are restricted to the submitting member and authorized circle finance admins, and submission/review actions are written to the audit log.
+Authentication and circle invitations are connected to Supabase. After applying migrations `005_persistent_contributions.sql`, `009_update_weekly_contribution.sql`, and `010_live_rotation.sql` in order, signed-in members can submit contribution records and accountants can verify or reject them. Submission details are restricted to the submitting member and authorized circle finance admins, and submission/review actions are written to the audit log.
 
-This workflow records payments members say they have already made; it does not initiate, receive, or automatically verify M-Pesa payments. Accountants must match the transaction reference manually. Member savings totals and history are calculated only from verified stored contributions. Loan eligibility, circle reserves, rotation payouts, and the member proposal screen are not connected and are shown as unavailable outside the demo preview.
+This workflow records payments members say they have already made; it does not initiate, receive, or automatically verify M-Pesa payments. Accountants must match the transaction reference manually. New weekly payments are stored with rotation and savings allocations; only verified allocations count toward a payout. Previously recorded payments are not reallocated. Loan eligibility, reserve withdrawals, and the member proposal screen are not connected.
 
 ### Upendo reserve and loan rules
 
 The following confirmed rules supersede conflicting reserve and loan terms in the product specification for Upendo Circle:
 
-- The full KES 200 of a KES 1,000 weekly contribution goes to the reserve. For partial payments, 20% goes to the reserve. No part of this allocation goes to the admin pool.
+- Each member contributes KES 1,200 per week: KES 1,000 goes to the rotation pool and KES 200 goes to savings/reserve. Every member contributes the KES 1,000 rotation share, including the member receiving that cycle's payout. Partial payments are allocated in the same 5:1 ratio. No part of this allocation goes to the admin pool.
 - After completing a full rotation, every member has a starting loan limit of at least KES 1,000. Limits can grow with savings; above the starting limit, the specified self-guaranteed and guarantor-backed savings limits apply.
 - The reserve starts at KES 0. Normal loans are funded from the reserve and can begin after a full rotation, before the one-year vote. There is no protected minimum reserve balance for these loans.
 - Standard terms are 10% flat interest, repayment within 14 days, a 7-day grace period, and a KES 150 fine when grace ends and every 7 days thereafter while a balance remains. Repayments are allocated to fines, then interest, then principal. All interest and fines go to the admin pool; principal repayments return to the reserve.
 - Accountants and system admins will verify opening savings and completed rotations. Disbursements and repayments will be recorded and verified manually; Pulse will not transfer money.
 
-These are intended rules, not connected functionality. Loan eligibility, requests, reserve balances, and repayments are not yet tracked. A cutoff for existing records is still needed before the system can safely determine available loan funds. The existing contribution dashboard does not calculate the reserve allocation.
+The KES 1,000 rotation and KES 200 savings split, and the scheduled payout workflow, are connected after migrations `009_update_weekly_contribution.sql` and `010_live_rotation.sql` are applied in order. Loan eligibility, requests, reserve balances, and repayments are not yet tracked. A cutoff for existing records is still needed before the system can safely determine available loan funds.
+
+After applying migrations `009_update_weekly_contribution.sql` and `010_live_rotation.sql`, a Circle System Admin can choose the agreed recipient order and first payout date from **Rotation**. The app creates one weekly KES 1,000-per-member payout for each current member; for five members, each scheduled amount is KES 5,000. A finance admin can record a payout as paid only when every scheduled member, including the recipient, has KES 1,200 in verified weekly contributions for that payout week. This records a payout the group has already made; it does not transfer money. The order and start date remain unset until the circle agrees on them.
 
 The Chairman dashboard reads existing complaint, proposal, and vote records for the signed-in user's circle. Its counts include complaints marked open or under investigation and proposals marked open; vote totals count responses to those open proposals, including proposals past their closing date until their status changes. Lists show up to ten records. Complaint handling, recommendations, proposal creation, and voting are not connected in the dashboard. Role preview uses the signed-in account's actual permissions and is read-only.
 
@@ -131,7 +133,7 @@ Next steps for turning the remaining prototype into a production product include
 ## Supabase setup
 
 1. Copy `.env.example` to `.env.local` and add the Supabase project URL and publishable key.
-2. Run `supabase/migrations/001_initial_schema.sql`, `002_invites_and_bootstrap.sql`, `003_accept_circle_invites.sql`, `004_platform_administration.sql` (if using platform administration), `005_persistent_contributions.sql`, `006_circle_chat.sql`, `007_admin_account_deletion.sql`, and `008_fix_account_deletion_without_platform_admins.sql` in the Supabase SQL Editor, in order. On an existing project, run only migrations that have not already been applied.
+2. Run `supabase/migrations/001_initial_schema.sql`, `002_invites_and_bootstrap.sql`, `003_accept_circle_invites.sql`, `004_platform_administration.sql` (if using platform administration), `005_persistent_contributions.sql`, `006_circle_chat.sql`, `007_admin_account_deletion.sql`, `008_fix_account_deletion_without_platform_admins.sql`, `009_update_weekly_contribution.sql`, and `010_live_rotation.sql` in the Supabase SQL Editor, in order. On an existing project, run only migrations that have not already been applied.
 3. Enable Email authentication. Configure the Magic Link email template to include `{{ .ConfirmationURL }}` as the invitation/sign-in link and `{{ .Token }}` as a code alternative. Add the app origin (for example, `http://localhost:5173`) to Supabase's allowed redirect URLs.
 4. The first person to sign in becomes the Upendo Circle System Admin. From the admin dashboard, choose **Invite member**, enter the member's email, and assign Member, Accountant, Chairman, or System Admin. Pulse saves the role before asking Supabase Auth to email the sign-in link; after the invitee signs in, that role is applied automatically. The optional name is used for their profile.
 

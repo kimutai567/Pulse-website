@@ -1,0 +1,31 @@
+.rotation-dashboard{display:grid;gap:14px}
+.rotation-summary,.rotation-setup,.rotation-schedule-panel{padding:18px}
+.rotation-summary h2,.rotation-setup h2,.rotation-schedule-panel h2{margin:5px 0 0;font:700 16px/1.35 var(--serif)}
+.rotation-summary>p,.rotation-setup>p{margin:10px 0;color:#6f7972;font-size:11px;line-height:1.6}
+.rotation-safety-note{display:flex;align-items:center;gap:7px;padding-top:10px;border-top:1px solid #eef0eb;color:#737e76;font-size:10px}
+.rotation-safety-note svg{flex:none;color:#658f79}
+.rotation-loading{padding:18px;color:#7a847d;font-size:11px}
+.rotation-date-label{display:block;margin:14px 0 6px;color:#49534c;font-size:10px;font-weight:600}
+.rotation-date-input{max-width:230px}
+.rotation-order-list{list-style:none;padding:0;margin:13px 0 16px;border-top:1px solid #eaede6}
+.rotation-order-list li{min-height:48px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #eaede6}
+.rotation-order-list li>strong{flex:1;font-size:11px}
+.rotation-order-number{width:24px;height:24px;flex:none;display:grid;place-items:center;border-radius:50%;background:#edf5f0;color:#26795f;font-size:10px;font-weight:700}
+.rotation-order-actions{display:flex}
+.rotation-order-actions button:disabled{opacity:.35;cursor:not-allowed}
+.rotation-empty{color:#7b847d;font-size:11px}
+.rotation-locked{color:#a03939;font-size:10px}
+.rotation-member-count{display:flex;align-items:center;gap:5px;color:#7c857e;font-size:10px}
+.rotation-empty-state{display:flex;align-items:flex-start;gap:9px;padding:17px 0 2px;color:#747e76}
+.rotation-empty-state svg{flex:none;color:#b1824e}
+.rotation-empty-state p{margin:0;font-size:11px;line-height:1.6}
+.rotation-payout-list{margin-top:13px;border-top:1px solid #eaede6}
+.rotation-payout-row{min-height:58px;display:flex;align-items:center;gap:11px;border-bottom:1px solid #eaede6}
+.rotation-payout-recipient{display:grid;gap:4px;flex:1}
+.rotation-payout-recipient strong{font-size:11px}
+.rotation-payout-recipient span{color:#818a83;font-size:9px}
+.rotation-payout-total{font:700 12px var(--serif);font-variant-numeric:tabular-nums}
+.rotation-payout-row .table-status{display:flex;align-items:center;justify-content:center;gap:4px}
+.rotation-record-button{height:29px;font-size:9px}
+.rotation-error{margin:0;padding:10px 12px;border:1px solid #efd8d5;border-radius:5px;background:#fcf4f3;color:#a03939;font-size:10px;line-height:1.5}
+@media(max-width:600px){.rotation-payout-row{gap:7px;flex-wrap:wrap;padding:9px 0}.rotation-payout-total{margin-left:auto}.rotation-payout-row .table-status,.rotation-record-button{margin-left:34px}.rotation-summary,.rotation-setup,.rotation-schedule-panel{padding:14px}}

@@ -50,7 +50,7 @@ begin
 
   if not exists (select 1 from public.circles) then
     insert into public.circles (name, description, weekly_contribution, created_by)
-    values ('Upendo Circle', 'Community savings circle', 1000, new.id)
+    values ('Upendo Circle', 'Community savings circle', 1200, new.id)
     returning id into new_circle;
     insert into public.circle_members (circle_id, user_id, role)
     values (new_circle, new.id, 'SYSTEM_ADMIN');
@@ -77,7 +77,7 @@ begin
     select id into first_user from public.profiles order by created_at limit 1;
     if first_user is not null then
       insert into public.circles (name, description, weekly_contribution, created_by)
-      values ('Upendo Circle', 'Community savings circle', 1000, first_user)
+      values ('Upendo Circle', 'Community savings circle', 1200, first_user)
       returning id into new_circle;
       insert into public.circle_members (circle_id, user_id, role)
       values (new_circle, first_user, 'SYSTEM_ADMIN');
